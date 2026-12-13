@@ -10,5 +10,7 @@ export function getAiProvider(): AiProvider {
   if (!apiKey) {
     throw new AiError("AI is not configured on the server (missing GEMINI_API_KEY).");
   }
-  return new GeminiProvider(apiKey, process.env.GEMINI_MODEL || "gemini-flash-latest");
+  // Flash-Lite: in Dec 2026 tests it answered in ~2 s, while gemini-flash-latest took 35-57 s
+  // and often returned "high demand" errors, with nearly the same match scores.
+  return new GeminiProvider(apiKey, process.env.GEMINI_MODEL || "gemini-flash-lite-latest");
 }

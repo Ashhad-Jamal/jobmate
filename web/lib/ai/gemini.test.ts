@@ -53,6 +53,23 @@ describe("GeminiProvider", () => {
     const ai = new GeminiProvider("k", "m", async () => {
       throw new TypeError("fetch failed");
     });
-    await expect(ai.generateJson({ system: "", prompt: "" })).rejects.toThrow("didn't respond");
+    await expect(ai.generateJson({ system: "", prompt: "" })).rejects.toThrow("took too long");
+  });
+
+  it("retries once when the model is overloaded (503) and returns the second answer", async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response("high demand", { status: 503 }))
+      .mockResolvedValueOnce(geminiReply('{"score":80}'));
+    const ai = new GeminiProvider("k", "m", fetchImpl);
+    await expect(ai.generateJson({ system: "", prompt: "" })).resolves.toEqual({ score: 80 });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives up with a friendly message if the model is still overloaded", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response("high demand", { status: 503 }));
+    const ai = new GeminiProvider("k", "m", fetchImpl);
+    await expect(ai.generateJson({ system: "", prompt: "" })).rejects.toThrow("overloaded");
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 });
