@@ -15,9 +15,10 @@ create table if not exists public.jobs (
   description  text,
   apply_email  text,
   apply_url    text,
-  source       text not null,          -- e.g. 'remotive', 'arbeitnow', 'systems-ltd'
+  source       text not null,          -- e.g. 'himalayas', 'jobicy', 'systems-ltd'
   source_url   text not null unique,   -- the original post; stops the same job being saved twice
   posted_at    timestamptz,
+  expires_at   timestamptz,           -- some sources require us to remove jobs after this date
   scraped_at   timestamptz not null default now(),
   -- Full-text search column, kept up to date by Postgres automatically.
   -- Weights: title matters most (A), then company (B), then description (C).
@@ -27,6 +28,9 @@ create table if not exists public.jobs (
     setweight(to_tsvector('english', coalesce(description, '')), 'C')
   ) stored
 );
+
+-- Columns added after the first release (create table above skips existing tables).
+alter table public.jobs add column if not exists expires_at timestamptz;
 
 create index if not exists jobs_search_idx    on public.jobs using gin (search);
 create index if not exists jobs_city_idx      on public.jobs (city);

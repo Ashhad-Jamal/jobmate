@@ -26,3 +26,26 @@ npm run dev
 Then open http://localhost:3000.
 
 Environment variables are listed in [.env.example](.env.example). Put real values in `web/.env.local`, which is never committed.
+
+## Run the scraper locally
+
+Requires Python 3.10 or newer.
+
+```bash
+cd scraper
+python -m venv .venv
+.venv\Scripts\activate          # Windows (macOS/Linux: source .venv/bin/activate)
+pip install -r requirements.txt
+python -m unittest -v           # run the tests
+python main.py --dry-run        # fetch and clean jobs, save nothing
+python main.py                  # fetch, clean and save to Supabase (needs scraper/.env)
+```
+
+`scraper/.env` needs `SUPABASE_URL` and `SUPABASE_SECRET_KEY`.
+
+## Job sources
+
+| Source | What we take | Terms we follow |
+|---|---|---|
+| [Himalayas](https://himalayas.app/api) | Remote jobs open to candidates in Pakistan | Apply links unchanged, source credited and linked, expired jobs deleted |
+| [Jobicy](https://jobicy.com) | Remote jobs open to Asia-Pacific or worldwide | Source credited and linked, Apply goes to the original job URL |
