@@ -1,92 +1,92 @@
--- JobMate database schema
--- Run this whole file once in Supabase: SQL Editor -> New query -> paste -> Run.
+-- JobMate database schema (Paste & Apply)
+-- Run this whole file in Supabase: SQL Editor -> New query -> paste -> Run.
 -- It is safe to run again: every statement skips or replaces what already exists.
+
+-- =============================================================
+-- 0. REMOVE THE OLD SCRAPER TABLES
+-- =============================================================
+-- The first version (Dec 2026) had jobs/matches tables for scraped jobs.
+-- If they exist, drop the old tables once so the new ones can be created.
+-- `matches` only existed in the old design, so this never touches new data.
+do $$
+begin
+  if to_regclass('public.matches') is not null then
+    drop table if exists public.matches, public.applications, public.jobs, public.profiles cascade;
+  end if;
+end;
+$$;
 
 -- =============================================================
 -- 1. TABLES
 -- =============================================================
 
--- Jobs collected by the scraper. Public read; only the scraper (secret key) writes.
-create table if not exists public.jobs (
-  id           bigint generated always as identity primary key,
-  title        text not null,
-  company      text,
-  city         text,
-  description  text,
-  apply_email  text,
-  apply_url    text,
-  source       text not null,          -- e.g. 'himalayas', 'jobicy', 'systems-ltd'
-  source_url   text not null unique,   -- the original post; stops the same job being saved twice
-  posted_at    timestamptz,
-  expires_at   timestamptz,           -- some sources require us to remove jobs after this date
-  scraped_at   timestamptz not null default now(),
-  -- Full-text search column, kept up to date by Postgres automatically.
-  -- Weights: title matters most (A), then company (B), then description (C).
-  search       tsvector generated always as (
-    setweight(to_tsvector('english', coalesce(title, '')), 'A') ||
-    setweight(to_tsvector('english', coalesce(company, '')), 'B') ||
-    setweight(to_tsvector('english', coalesce(description, '')), 'C')
-  ) stored
-);
-
--- Columns added after the first release (create table above skips existing tables).
-alter table public.jobs add column if not exists expires_at timestamptz;
-
-create index if not exists jobs_search_idx    on public.jobs using gin (search);
-create index if not exists jobs_city_idx      on public.jobs (city);
-create index if not exists jobs_source_idx    on public.jobs (source);
-create index if not exists jobs_posted_at_idx on public.jobs (posted_at desc nulls last);
-
 -- One profile per signed-up user. id is the same as the Supabase Auth user id.
 create table if not exists public.profiles (
-  id               uuid primary key references auth.users (id) on delete cascade,
-  name             text,
-  email            text,
-  cv_url           text,      -- path of the CV file in the 'cvs' storage bucket
-  cv_text          text,      -- plain text extracted from the CV PDF
-  cities           text[] not null default '{}',
-  experience_level text check (experience_level in ('fresh', 'junior', 'mid', 'senior')),
-  created_at       timestamptz not null default now(),
-  updated_at       timestamptz not null default now()
-);
-
--- AI results for one user + one job. The primary key means each pair is scored once (cache).
-create table if not exists public.matches (
-  user_id        uuid   not null references auth.users (id) on delete cascade,
-  job_id         bigint not null references public.jobs (id) on delete cascade,
-  score          smallint not null check (score between 0 and 100),
-  missing_skills text[] not null default '{}',
-  reason         text,
-  cover_letter   text,
+  id             uuid primary key references auth.users (id) on delete cascade,
+  name           text,
+  email          text,
+  cv_path        text,          -- file path in the 'cvs' storage bucket, e.g. <user id>/cv.pdf
+  cv_file_name   text,          -- original file name, shown to the user
+  cv_text        text,          -- plain text extracted from the CV PDF
+  cv_updated_at  timestamptz,
+  ai_calls_today integer not null default 0,   -- daily AI limit, see consume_ai_credit()
+  ai_calls_date  date,
   created_at     timestamptz not null default now(),
-  primary key (user_id, job_id)
+  updated_at     timestamptz not null default now()
 );
 
--- Application tracker. One row per user + job.
+-- Every job a user pasted, the AI analysis of it, and where the application stands.
 create table if not exists public.applications (
-  id           bigint generated always as identity primary key,
-  user_id      uuid   not null references auth.users (id) on delete cascade,
-  job_id       bigint not null references public.jobs (id) on delete cascade,
-  status       text   not null default 'saved'
-               check (status in ('saved', 'applied', 'interview', 'rejected', 'offer')),
-  applied_at   timestamptz,
-  follow_up_at timestamptz,
-  created_at   timestamptz not null default now(),
-  unique (user_id, job_id)
+  id              bigint generated always as identity primary key,
+  user_id         uuid not null references auth.users (id) on delete cascade,
+
+  -- The job, as pasted (or read from a link) and summarised by the AI
+  job_text        text not null check (char_length(job_text) <= 20000),
+  job_url         text,
+  job_title       text not null,
+  company         text,
+  city            text,
+  apply_email     text,
+
+  -- AI match analysis
+  score           smallint check (score between 0 and 100),
+  matching_skills text[] not null default '{}',
+  missing_skills  text[] not null default '{}',
+  match_reason    text,
+  cv_tips         text[] not null default '{}',
+
+  -- Tailored application (generated on request)
+  email_subject   text,
+  cover_letter    text,
+
+  -- Tracker
+  status          text not null default 'saved'
+                  check (status in ('saved', 'applied', 'interview', 'rejected', 'offer')),
+  applied_at      timestamptz,
+  follow_up_at    timestamptz,
+
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now()
 );
 
-create index if not exists applications_user_idx on public.applications (user_id);
+create index if not exists applications_user_created_idx
+  on public.applications (user_id, created_at desc);
 
 -- =============================================================
 -- 2. ACCESS (who may touch which table through the API)
 -- =============================================================
--- anon = visitor who is not logged in, authenticated = logged-in user,
--- service_role = our server/scraper using the secret key (bypasses Row Level Security).
+-- anon = visitor who is not logged in (gets nothing),
+-- authenticated = logged-in user (limited further by Row Level Security below).
 
-grant select on public.jobs to anon, authenticated;
-grant select, insert, update, delete on public.profiles, public.matches, public.applications to authenticated;
-grant all on all tables in schema public to service_role;
-grant usage on all sequences in schema public to authenticated, service_role;
+revoke all on public.profiles, public.applications from anon, authenticated;
+
+-- Users may read their profile and change only these columns.
+-- They can NOT change ai_calls_today / ai_calls_date, so the daily AI limit can't be reset by hand.
+grant select on public.profiles to authenticated;
+grant update (name, cv_path, cv_file_name, cv_text, cv_updated_at) on public.profiles to authenticated;
+
+grant select, insert, update, delete on public.applications to authenticated;
+grant usage on all sequences in schema public to authenticated;
 
 -- =============================================================
 -- 3. ROW LEVEL SECURITY
@@ -94,29 +94,14 @@ grant usage on all sequences in schema public to authenticated, service_role;
 -- With RLS on, a row is only visible/changeable if a policy allows it.
 -- (select auth.uid()) is the id of the logged-in user making the request.
 
-alter table public.jobs         enable row level security;
 alter table public.profiles     enable row level security;
-alter table public.matches      enable row level security;
 alter table public.applications enable row level security;
 
--- Jobs: everyone can read. No insert/update policy, so only the secret key can write.
-drop policy if exists "Jobs are public" on public.jobs;
-create policy "Jobs are public" on public.jobs
-  for select to anon, authenticated
-  using (true);
-
--- Profiles, matches, applications: each user only sees and changes their own rows.
 drop policy if exists "Users manage own profile" on public.profiles;
 create policy "Users manage own profile" on public.profiles
   for all to authenticated
   using ((select auth.uid()) = id)
   with check ((select auth.uid()) = id);
-
-drop policy if exists "Users manage own matches" on public.matches;
-create policy "Users manage own matches" on public.matches
-  for all to authenticated
-  using ((select auth.uid()) = user_id)
-  with check ((select auth.uid()) = user_id);
 
 drop policy if exists "Users manage own applications" on public.applications;
 create policy "Users manage own applications" on public.applications
@@ -125,7 +110,7 @@ create policy "Users manage own applications" on public.applications
   with check ((select auth.uid()) = user_id);
 
 -- =============================================================
--- 4. AUTOMATIC PROFILE ON SIGN-UP
+-- 4. PROFILE ON SIGN-UP
 -- =============================================================
 -- When a new user signs up (e.g. with Google), create their profile row.
 
@@ -151,7 +136,13 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
 
--- Keep profiles.updated_at current on every update.
+-- Users who signed up before this schema ran also get a profile.
+insert into public.profiles (id, email, name)
+select id, email, coalesce(raw_user_meta_data ->> 'full_name', raw_user_meta_data ->> 'name')
+from auth.users
+on conflict (id) do nothing;
+
+-- Keep updated_at current on every update.
 create or replace function public.set_updated_at()
 returns trigger
 language plpgsql
@@ -168,8 +159,44 @@ create trigger profiles_set_updated_at
   before update on public.profiles
   for each row execute function public.set_updated_at();
 
+drop trigger if exists applications_set_updated_at on public.applications;
+create trigger applications_set_updated_at
+  before update on public.applications
+  for each row execute function public.set_updated_at();
+
 -- =============================================================
--- 5. CV STORAGE
+-- 5. DAILY AI LIMIT
+-- =============================================================
+-- The website calls this before every AI request. It counts the call and
+-- returns false once the user has used today's limit, which keeps us inside
+-- the Gemini free tier. Runs as the table owner, so it can update the counter
+-- columns that users themselves cannot touch.
+
+create or replace function public.consume_ai_credit()
+returns boolean
+language plpgsql
+security definer set search_path = ''
+as $$
+declare
+  daily_limit constant integer := 30;
+  allowed boolean;
+begin
+  update public.profiles
+  set ai_calls_today = case when ai_calls_date = current_date then ai_calls_today + 1 else 1 end,
+      ai_calls_date  = current_date
+  where id = (select auth.uid())
+    and (ai_calls_date is distinct from current_date or ai_calls_today < daily_limit)
+  returning true into allowed;
+
+  return coalesce(allowed, false);
+end;
+$$;
+
+revoke all on function public.consume_ai_credit() from public, anon;
+grant execute on function public.consume_ai_credit() to authenticated;
+
+-- =============================================================
+-- 6. CV STORAGE
 -- =============================================================
 -- Private bucket for CV PDFs (max 5 MB). Files are stored as  <user id>/cv.pdf
 -- so each user can only reach files inside their own folder.

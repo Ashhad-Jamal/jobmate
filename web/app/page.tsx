@@ -1,92 +1,91 @@
+import Link from "next/link";
 import { Suspense } from "react";
 
-const CITIES = [
-  "Karachi",
-  "Lahore",
-  "Islamabad",
-  "Rawalpindi",
-  "Faisalabad",
-  "Multan",
-  "Peshawar",
-  "Quetta",
-  "Remote",
+import { getCurrentUser } from "@/lib/auth";
+
+import { signInWithGoogle } from "./actions";
+import { SubmitButton } from "./ui/submit-button";
+
+const STEPS = [
+  { title: "Upload your CV", text: "Once. A PDF from Word or Google Docs." },
+  {
+    title: "Paste any job",
+    text: "From Rozee, LinkedIn, Facebook, WhatsApp or a newspaper ad. Text or link.",
+  },
+  {
+    title: "See your match",
+    text: "A match score, the skills you're missing, and tips to improve your CV for this job.",
+  },
+  {
+    title: "Apply in one click",
+    text: "A tailored application email, opened in Gmail with the address, subject and letter filled in.",
+  },
 ];
+
+const LOGIN_MESSAGES: Record<string, string> = {
+  required: "Please sign in to continue.",
+  failed: "Sign-in didn't work. Please try again.",
+};
 
 export default function Home({ searchParams }: PageProps<"/">) {
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col px-4 py-12 sm:py-20">
-      <header className="text-center">
-        <h1 className="text-4xl font-bold tracking-tight text-emerald-700 sm:text-5xl">
-          JobMate
+    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-4 py-12 sm:py-16">
+      <section className="text-center">
+        <h1 className="text-3xl font-bold tracking-tight text-zinc-900 sm:text-5xl">
+          Paste a job. Get a tailored application.
         </h1>
-        <p className="mt-3 text-base text-zinc-600 sm:text-lg">
-          Every job in Pakistan, in one place. See how well you match and apply
-          with a tailored application.
+        <p className="mx-auto mt-4 max-w-xl text-base text-zinc-600 sm:text-lg">
+          Stop sending the same CV everywhere. JobMate shows how well you match any job, what you&apos;re
+          missing, and writes an application email for it.
         </p>
-      </header>
+        <div className="mt-8 flex flex-col items-center gap-3">
+          <Suspense fallback={<SignInButton />}>
+            <CallToAction searchParams={searchParams} />
+          </Suspense>
+          <p className="text-xs text-zinc-500">Free. Your CV is private to you.</p>
+        </div>
+      </section>
 
-      {/* Only the URL-dependent part waits for searchParams; the header above is prerendered. */}
-      <Suspense fallback={<SearchForm />}>
-        <SearchArea searchParams={searchParams} />
-      </Suspense>
+      <ol className="mt-14 grid gap-4 sm:grid-cols-2">
+        {STEPS.map((step, i) => (
+          <li key={step.title} className="rounded-2xl border border-zinc-200 bg-white p-5">
+            <span className="text-sm font-bold text-emerald-700">Step {i + 1}</span>
+            <h2 className="mt-1 font-semibold text-zinc-900">{step.title}</h2>
+            <p className="mt-1 text-sm text-zinc-600">{step.text}</p>
+          </li>
+        ))}
+      </ol>
     </main>
   );
 }
 
-async function SearchArea({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
-  const { q, city } = await searchParams;
-  const query = typeof q === "string" ? q.trim() : "";
-  const selectedCity = typeof city === "string" ? city : "";
-
+async function CallToAction({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
+  const [user, { login }] = await Promise.all([getCurrentUser(), searchParams]);
+  if (user) {
+    return (
+      <Link
+        href="/dashboard"
+        className="flex h-12 items-center rounded-xl bg-emerald-700 px-6 font-semibold text-white hover:bg-emerald-800"
+      >
+        Open my dashboard
+      </Link>
+    );
+  }
+  const message = typeof login === "string" ? LOGIN_MESSAGES[login] : undefined;
   return (
     <>
-      <SearchForm query={query} city={selectedCity} />
-      {query && (
-        <p className="mt-8 rounded-xl border border-dashed border-zinc-300 p-4 text-center text-zinc-600">
-          Searching for <strong>{query}</strong>
-          {selectedCity && (
-            <>
-              {" "}in <strong>{selectedCity}</strong>
-            </>
-          )}
-          . Job results are coming soon.
-        </p>
-      )}
+      {message && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">{message}</p>}
+      <SignInButton />
     </>
   );
 }
 
-// Plain GET form: the search lives in the URL (/?q=...&city=...), so results can be shared and bookmarked.
-function SearchForm({ query = "", city = "" }: { query?: string; city?: string }) {
+function SignInButton() {
   return (
-    <form action="/" method="get" className="mt-8 flex flex-col gap-3 sm:flex-row">
-      <input
-        type="search"
-        name="q"
-        defaultValue={query}
-        placeholder="Search any job, e.g. React developer, accountant"
-        aria-label="Job title or keyword"
-        className="h-12 flex-1 rounded-xl border border-zinc-300 bg-white px-4 text-base outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
-      />
-      <select
-        name="city"
-        defaultValue={city}
-        aria-label="City"
-        className="h-12 rounded-xl border border-zinc-300 bg-white px-3 text-base outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 sm:w-40"
-      >
-        <option value="">All cities</option>
-        {CITIES.map((c) => (
-          <option key={c} value={c}>
-            {c}
-          </option>
-        ))}
-      </select>
-      <button
-        type="submit"
-        className="h-12 rounded-xl bg-emerald-700 px-6 text-base font-semibold text-white hover:bg-emerald-800"
-      >
-        Search
-      </button>
+    <form action={signInWithGoogle}>
+      <SubmitButton pendingText="Opening Google..." className="h-12 px-6 text-base">
+        Continue with Google
+      </SubmitButton>
     </form>
   );
 }

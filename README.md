@@ -1,51 +1,51 @@
 # JobMate
 
-AI-powered job search for Pakistan. JobMate collects jobs from many platforms into one search, shows how well your CV matches each job, and helps you apply with a tailored application.
+Paste any job post and get a tailored application. JobMate compares the job with your CV, gives a match score, lists the skills you're missing, suggests CV improvements, and writes an application email you can open in Gmail with one click.
+
+Built for job seekers in Pakistan, where many jobs are shared on Facebook, WhatsApp and in newspapers and simply say "email your CV to ...".
 
 > Work in progress. A full README with screenshots and architecture is coming.
+
+## How it works
+
+1. Sign in with Google and upload your CV (PDF). The text is extracted on the server.
+2. Paste a job post (text, or a link to a public job page).
+3. The AI (Google Gemini) returns a match score, matching and missing skills, and CV tips as JSON, which is validated before it's saved.
+4. One click writes a tailored application email; "Open in Gmail" fills in the address, subject and body.
+5. Every job is saved in a tracker: saved, applied, interview, rejected, offer, with a follow-up date.
+
+## Tech
+
+| Part | Tool |
+|---|---|
+| Website + server | Next.js 16 (App Router, Server Actions, TypeScript), Tailwind CSS |
+| Login, database, CV storage | Supabase (Google sign-in, Postgres with Row Level Security, Storage) |
+| AI | Google Gemini API, behind a small provider interface so another model can be swapped in |
+| Tests | Vitest, PGlite (runs the real database schema in memory) |
+| Hosting | Vercel |
 
 ## Project structure
 
 ```
-web/        Next.js website (App Router, TypeScript, Tailwind CSS)
-scraper/    Python job scrapers, one module per source
-database/   Supabase SQL schema
-.github/    GitHub Actions (daily scraper)
+web/
+  app/                 pages, Server Actions (actions.ts) and UI components
+  lib/ai/              AI provider interface, Gemini client, prompts and answer validation
+  lib/safe-fetch.ts    reads job links safely (blocks private/internal addresses)
+  lib/pdf.ts           CV text extraction
+  tests/               database security tests
+database/schema.sql    tables, security rules, daily AI limit, CV storage bucket
 ```
 
-## Run the website locally
+## Run locally
 
 Requires Node.js 20 or newer.
 
 ```bash
 cd web
 npm install
-npm run dev
+cp ../.env.example .env.local   # then fill in the values
+npm run dev                     # http://localhost:3000
+npm test                        # run all tests
 ```
 
-Then open http://localhost:3000.
-
-Environment variables are listed in [.env.example](.env.example). Put real values in `web/.env.local`, which is never committed.
-
-## Run the scraper locally
-
-Requires Python 3.10 or newer.
-
-```bash
-cd scraper
-python -m venv .venv
-.venv\Scripts\activate          # Windows (macOS/Linux: source .venv/bin/activate)
-pip install -r requirements.txt
-python -m unittest -v           # run the tests
-python main.py --dry-run        # fetch and clean jobs, save nothing
-python main.py                  # fetch, clean and save to Supabase (needs scraper/.env)
-```
-
-`scraper/.env` needs `SUPABASE_URL` and `SUPABASE_SECRET_KEY`.
-
-## Job sources
-
-| Source | What we take | Terms we follow |
-|---|---|---|
-| [Himalayas](https://himalayas.app/api) | Remote jobs open to candidates in Pakistan | Apply links unchanged, source credited and linked, expired jobs deleted |
-| [Jobicy](https://jobicy.com) | Remote jobs open to Asia-Pacific or worldwide | Source credited and linked, Apply goes to the original job URL |
+Run `database/schema.sql` once in the Supabase SQL editor before first use.
