@@ -8,7 +8,7 @@ Built for job seekers in Pakistan, where many jobs are shared on Facebook, Whats
 
 ## How it works
 
-1. Sign in with Google and upload your CV (PDF). The text is extracted on the server.
+1. Create an account with email and password, and upload your CV (PDF). The text is extracted on the server.
 2. Paste a job post (text, or a link to a public job page).
 3. The AI (Google Gemini) returns a match score, matching and missing skills, and CV tips as JSON, which is validated before it's saved.
 4. One click writes a tailored application email. After connecting Gmail once (send-only permission), "Send with my CV attached" sends it from your own account with the CV PDF attached, and marks the job as applied. "Open in Gmail" (no attachment) still works without connecting.
@@ -19,7 +19,7 @@ Built for job seekers in Pakistan, where many jobs are shared on Facebook, Whats
 | Part | Tool |
 |---|---|
 | Website + server | Next.js 16 (App Router, Server Actions, TypeScript), Tailwind CSS |
-| Login, database, CV storage | Supabase (Google sign-in, Postgres with Row Level Security, Storage) |
+| Login, database, CV storage | Supabase (email + password auth, Postgres with Row Level Security, Storage) |
 | AI | Google Gemini API, behind a small provider interface so another model can be swapped in |
 | Tests | Vitest, PGlite (runs the real database schema in memory) |
 | Hosting | Vercel |

@@ -3,8 +3,6 @@ import { Suspense } from "react";
 
 import { getCurrentUser } from "@/lib/auth";
 
-import { signInWithGoogle } from "./actions";
-import { SubmitButton } from "./ui/submit-button";
 
 const STEPS = [
   { title: "Upload your CV", text: "Once. A PDF from Word or Google Docs." },
@@ -18,16 +16,11 @@ const STEPS = [
   },
   {
     title: "Apply in one click",
-    text: "A tailored application email, opened in Gmail with the address, subject and letter filled in.",
+    text: "A tailored application email, sent from your own Gmail with your CV attached.",
   },
 ];
 
-const LOGIN_MESSAGES: Record<string, string> = {
-  required: "Please sign in to continue.",
-  failed: "Sign-in didn't work. Please try again.",
-};
-
-export default function Home({ searchParams }: PageProps<"/">) {
+export default function Home() {
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-4 py-12 sm:py-16">
       <section className="text-center">
@@ -39,8 +32,8 @@ export default function Home({ searchParams }: PageProps<"/">) {
           missing, and writes an application email for it.
         </p>
         <div className="mt-8 flex flex-col items-center gap-3">
-          <Suspense fallback={<SignInButton />}>
-            <CallToAction searchParams={searchParams} />
+          <Suspense fallback={<SignUpButtons />}>
+            <CallToAction />
           </Suspense>
           <p className="text-xs text-zinc-500">Free. Your CV is private to you.</p>
         </div>
@@ -59,33 +52,34 @@ export default function Home({ searchParams }: PageProps<"/">) {
   );
 }
 
-async function CallToAction({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
-  const [user, { login }] = await Promise.all([getCurrentUser(), searchParams]);
-  if (user) {
-    return (
-      <Link
-        href="/dashboard"
-        className="flex h-12 items-center rounded-xl bg-emerald-700 px-6 font-semibold text-white hover:bg-emerald-800"
-      >
-        Open my dashboard
-      </Link>
-    );
-  }
-  const message = typeof login === "string" ? LOGIN_MESSAGES[login] : undefined;
+async function CallToAction() {
+  const user = await getCurrentUser();
+  if (!user) return <SignUpButtons />;
   return (
-    <>
-      {message && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">{message}</p>}
-      <SignInButton />
-    </>
+    <Link
+      href="/dashboard"
+      className="flex h-12 items-center rounded-xl bg-emerald-700 px-6 font-semibold text-white hover:bg-emerald-800"
+    >
+      Open my dashboard
+    </Link>
   );
 }
 
-function SignInButton() {
+function SignUpButtons() {
   return (
-    <form action={signInWithGoogle}>
-      <SubmitButton pendingText="Opening Google..." className="h-12 px-6 text-base">
-        Continue with Google
-      </SubmitButton>
-    </form>
+    <div className="flex flex-col gap-3 sm:flex-row">
+      <Link
+        href="/signup"
+        className="flex h-12 items-center justify-center rounded-xl bg-emerald-700 px-6 font-semibold text-white hover:bg-emerald-800"
+      >
+        Create free account
+      </Link>
+      <Link
+        href="/login"
+        className="flex h-12 items-center justify-center rounded-xl border border-zinc-300 bg-white px-6 font-semibold text-zinc-800 hover:bg-zinc-50"
+      >
+        Log in
+      </Link>
+    </div>
   );
 }

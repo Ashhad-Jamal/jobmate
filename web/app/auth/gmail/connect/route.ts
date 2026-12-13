@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
   const returnTo = safeReturnPath(searchParams.get("next"));
 
   const user = await readUser(await createClient());
-  if (!user) return NextResponse.redirect(`${origin}/?login=required`);
+  if (!user) return NextResponse.redirect(`${origin}/login?login=required`);
 
   let config;
   try {

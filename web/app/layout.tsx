@@ -41,7 +41,13 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
 
 async function AccountMenu() {
   const user = await getCurrentUser();
-  if (!user) return null;
+  if (!user) {
+    return (
+      <Link href="/login" className="text-sm font-medium text-zinc-700 hover:text-emerald-700">
+        Log in
+      </Link>
+    );
+  }
   return (
     <nav className="flex items-center gap-4 text-sm">
       <Link href="/dashboard" className="font-medium text-zinc-700 hover:text-emerald-700">

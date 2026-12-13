@@ -27,15 +27,15 @@ export async function updateSession(request: NextRequest) {
   // Reading the claims validates the session and triggers a refresh if needed.
   const { data } = await supabase.auth.getClaims();
 
-  // Logged-out visitors on private pages go straight to the home page.
+  // Logged-out visitors on private pages go straight to the login page.
   const isPrivatePage = PRIVATE_PATHS.some((path) => request.nextUrl.pathname.startsWith(path));
   if (isPrivatePage && !data?.claims?.sub) {
     const url = request.nextUrl.clone();
-    url.pathname = "/";
+    url.pathname = "/login";
     url.search = "?login=required";
     return NextResponse.redirect(url);
   }
   return response;
 }
 
-const PRIVATE_PATHS = ["/dashboard", "/applications"];
+const PRIVATE_PATHS = ["/dashboard", "/applications", "/reset-password"];

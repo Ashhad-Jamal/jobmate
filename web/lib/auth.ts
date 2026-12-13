@@ -21,6 +21,6 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
 export async function requireUser(): Promise<{ user: CurrentUser; supabase: Supabase }> {
   const supabase = await createClient();
   const user = await readUser(supabase);
-  if (!user) redirect("/?login=required");
+  if (!user) redirect("/login?login=required");
   return { user, supabase };
 }

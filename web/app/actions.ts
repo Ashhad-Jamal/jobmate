@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import { AiError, getAiProvider } from "@/lib/ai";
 import { analyzeJob, writeApplicationEmail } from "@/lib/ai/job-ai";
 import { requireUser } from "@/lib/auth";
+import { authErrorMessage, checkEmail, checkNewPassword, normalizeEmail } from "@/lib/auth-forms";
 import {
   buildMimeMessage,
   getAccessToken,
@@ -56,20 +57,78 @@ async function getCvText(supabase: Supabase, userId: string): Promise<string> {
   return data.cv_text;
 }
 
-// ---------- Login ----------
+// ---------- Login (email + password) ----------
 
-export async function signInWithGoogle(): Promise<void> {
-  const supabase = await createClient();
+export type AuthFormState = FormState & { email?: string };
+
+async function siteOrigin(): Promise<string> {
   const requestHeaders = await headers();
-  const origin =
-    requestHeaders.get("origin") ?? `https://${requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host")}`;
+  return (
+    requestHeaders.get("origin") ?? `https://${requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host")}`
+  );
+}
 
-  const { data, error } = await supabase.auth.signInWithOAuth({
-    provider: "google",
-    options: { redirectTo: `${origin}/auth/callback` },
+export async function signUp(_prev: AuthFormState, formData: FormData): Promise<AuthFormState> {
+  const name = String(formData.get("name") ?? "").trim().slice(0, 100);
+  const email = normalizeEmail(formData.get("email"));
+  const password = String(formData.get("password") ?? "");
+
+  const problem = checkEmail(email) ?? checkNewPassword(password);
+  if (problem) return { error: problem, email };
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.auth.signUp({
+    email,
+    password,
+    options: {
+      data: { full_name: name || null }, // the handle_new_user trigger copies this into profiles.name
+      emailRedirectTo: `${await siteOrigin()}/auth/callback`,
+    },
   });
-  if (error || !data.url) redirect("/?login=failed");
-  redirect(data.url);
+  if (error) return { error: authErrorMessage(error.code), email };
+
+  // With "Confirm email" turned off in Supabase, the user is logged in straight away.
+  if (data.session) redirect("/dashboard");
+  return { message: `Almost done! We sent a confirmation link to ${email}. Open it to activate your account.` };
+}
+
+export async function logIn(_prev: AuthFormState, formData: FormData): Promise<AuthFormState> {
+  const email = normalizeEmail(formData.get("email"));
+  const password = String(formData.get("password") ?? "");
+  if (checkEmail(email) || !password) return { error: "Please enter your email and password.", email };
+
+  const supabase = await createClient();
+  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error) return { error: authErrorMessage(error.code), email };
+  redirect("/dashboard");
+}
+
+export async function requestPasswordReset(_prev: AuthFormState, formData: FormData): Promise<AuthFormState> {
+  const email = normalizeEmail(formData.get("email"));
+  const problem = checkEmail(email);
+  if (problem) return { error: problem, email };
+
+  const supabase = await createClient();
+  const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    redirectTo: `${await siteOrigin()}/auth/callback?next=/reset-password`,
+  });
+  if (error?.code === "over_email_send_rate_limit" || error?.code === "over_request_rate_limit") {
+    return { error: authErrorMessage(error.code), email };
+  }
+  if (error) console.error("Password reset email failed", error.code);
+  // Same answer whether or not the account exists, so nobody can test which emails are registered.
+  return { message: `If ${email} has a JobMate account, we sent it a link to set a new password.` };
+}
+
+export async function updatePassword(_prev: FormState, formData: FormData): Promise<FormState> {
+  const { supabase } = await requireUser();
+  const password = String(formData.get("password") ?? "");
+  const problem = checkNewPassword(password, String(formData.get("confirm") ?? ""));
+  if (problem) return { error: problem };
+
+  const { error } = await supabase.auth.updateUser({ password });
+  if (error) return { error: authErrorMessage(error.code) };
+  redirect("/dashboard");
 }
 
 export async function signOut(): Promise<void> {

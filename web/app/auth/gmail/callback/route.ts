@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
 
   const supabase = await createClient();
   const user = await readUser(supabase);
-  if (!user) return NextResponse.redirect(`${origin}/?login=required`);
+  if (!user) return NextResponse.redirect(`${origin}/login?login=required`);
 
   try {
     const { refreshToken, email } = await exchangeCode(googleOAuthConfig(), {
