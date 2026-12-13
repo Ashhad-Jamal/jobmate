@@ -1,37 +1,55 @@
 import { AiError, type AiProvider, type JsonRequest } from "./provider";
 
 const API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
-const TIMEOUT_MS = 30_000;
-const RETRY_DELAY_MS = 1_500;
+const TIMEOUT_MS = 20_000; // per model, so trying a backup model still finishes in time
 
 type GeminiResponse = {
   candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[];
   promptFeedback?: { blockReason?: string };
 };
 
+type Attempt = { response: Response } | { failure: "timeout" };
+
 export class GeminiProvider implements AiProvider {
   readonly name = "gemini";
 
+  /** `models` are tried in order: if one is overloaded, the next one is used. */
   constructor(
     private readonly apiKey: string,
-    private readonly model: string,
+    private readonly models: string[],
     private readonly fetchImpl: typeof fetch = fetch,
   ) {}
 
   async generateJson(request: JsonRequest): Promise<unknown> {
-    let response = await this.send(request);
-    // 503 = "model is experiencing high demand". It's usually brief, so retry once.
-    if (response.status === 503) {
-      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
-      response = await this.send(request);
+    let lastFailure: "timeout" | "overloaded" | "quota" = "overloaded";
+
+    for (const model of this.models) {
+      const attempt = await this.send(model, request);
+      if ("failure" in attempt) {
+        lastFailure = "timeout";
+        continue;
+      }
+      const { response } = attempt;
+      // 503 = "model is experiencing high demand", 429 = this model's free quota is used up.
+      // Both are per model, so a different model can usually still answer.
+      if (response.status === 503 || response.status === 429) {
+        lastFailure = response.status === 503 ? "overloaded" : "quota";
+        console.warn(`Gemini ${model} returned ${response.status}, trying the next model`);
+        continue;
+      }
+      return this.readJson(response);
     }
 
-    if (response.status === 429) {
-      throw new AiError("The AI is busy right now (free tier limit). Please try again in a minute.");
-    }
-    if (response.status === 503) {
-      throw new AiError("The AI is overloaded right now. Please try again in a minute.");
-    }
+    throw new AiError(
+      {
+        timeout: "The AI took too long to respond. Please try again.",
+        overloaded: "The AI is overloaded right now. Please try again in a minute.",
+        quota: "The AI is busy right now (free tier limit). Please try again in a minute.",
+      }[lastFailure],
+    );
+  }
+
+  private async readJson(response: Response): Promise<unknown> {
     if (!response.ok) {
       // Log details for us; show the user a short message.
       console.error("Gemini error", response.status, (await response.text()).slice(0, 500));
@@ -53,9 +71,9 @@ export class GeminiProvider implements AiProvider {
     }
   }
 
-  private async send({ system, prompt }: JsonRequest): Promise<Response> {
+  private async send(model: string, { system, prompt }: JsonRequest): Promise<Attempt> {
     try {
-      return await this.fetchImpl(`${API_BASE}/${encodeURIComponent(this.model)}:generateContent`, {
+      const response = await this.fetchImpl(`${API_BASE}/${encodeURIComponent(model)}:generateContent`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": this.apiKey },
         body: JSON.stringify({
@@ -65,8 +83,9 @@ export class GeminiProvider implements AiProvider {
         }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
+      return { response };
     } catch {
-      throw new AiError("The AI took too long to respond. Please try again.");
+      return { failure: "timeout" };
     }
   }
 }
