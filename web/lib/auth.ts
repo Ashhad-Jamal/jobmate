@@ -6,7 +6,7 @@ type Supabase = Awaited<ReturnType<typeof createClient>>;
 export type CurrentUser = { id: string; email: string | null };
 
 /** The logged-in user, or null. getClaims() validates the session token, not just reads it. */
-async function readUser(supabase: Supabase): Promise<CurrentUser | null> {
+export async function readUser(supabase: Supabase): Promise<CurrentUser | null> {
   const { data } = await supabase.auth.getClaims();
   const claims = data?.claims;
   if (!claims?.sub) return null;

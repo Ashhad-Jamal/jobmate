@@ -7,10 +7,20 @@ import { redirect } from "next/navigation";
 import { AiError, getAiProvider } from "@/lib/ai";
 import { analyzeJob, writeApplicationEmail } from "@/lib/ai/job-ai";
 import { requireUser } from "@/lib/auth";
+import {
+  buildMimeMessage,
+  getAccessToken,
+  GmailError,
+  googleOAuthConfig,
+  revokeToken,
+  sendGmail,
+  validateDraft,
+} from "@/lib/gmail-send";
 import { cleanText, MIN_JOB_TEXT } from "@/lib/job-text";
 import { CvError, extractCvText, MAX_CV_BYTES } from "@/lib/pdf";
 import { fetchJobText, JobLinkError } from "@/lib/safe-fetch";
 import { createClient } from "@/lib/supabase/server";
+import { decryptSecret } from "@/lib/token-crypto";
 
 export type FormState = { error?: string; message?: string };
 
@@ -21,7 +31,10 @@ const FOLLOW_UP_DAYS = 7;
 
 /** Errors we created on purpose carry a message that's safe to show the user. */
 function userMessage(error: unknown): string {
-  if (error instanceof AiError || error instanceof CvError || error instanceof JobLinkError) {
+  if (error instanceof AiError ||
+    error instanceof CvError ||
+    error instanceof JobLinkError ||
+    error instanceof GmailError) {
     return error.message;
   }
   console.error(error);
@@ -186,6 +199,100 @@ export async function generateApplicationEmail(applicationId: number): Promise<F
 
   refresh();
   return {};
+}
+
+// ---------- Send with Gmail (CV attached) ----------
+
+/** The user's Google refresh token, decrypted. Null if Gmail isn't connected. */
+async function getGmailRefreshToken(supabase: Supabase, userId: string): Promise<string | null> {
+  const { data } = await supabase
+    .from("gmail_connections")
+    .select("refresh_token_enc")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (!data) return null;
+  try {
+    return decryptSecret(data.refresh_token_enc, userId);
+  } catch {
+    // e.g. GMAIL_TOKEN_KEY was changed: the stored token can't be used any more.
+    throw new GmailError("Your Gmail connection has expired. Please connect Gmail again.", "reconnect");
+  }
+}
+
+export async function sendApplicationEmail(
+  applicationId: number,
+  _prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const { user, supabase } = await requireUser();
+  let sentTo: string;
+
+  try {
+    const draft = validateDraft({
+      to: String(formData.get("to") ?? ""),
+      subject: String(formData.get("subject") ?? ""),
+      body: String(formData.get("body") ?? ""),
+    });
+
+    const [{ data: application }, { data: profile }] = await Promise.all([
+      supabase.from("applications").select("status, applied_at").eq("id", applicationId).single(),
+      supabase.from("profiles").select("cv_path, cv_file_name").eq("id", user.id).single(),
+    ]);
+    if (!application) return { error: "Application not found." };
+    if (!profile?.cv_path) throw new CvError("Please upload your CV first.");
+
+    const config = googleOAuthConfig();
+    const refreshToken = await getGmailRefreshToken(supabase, user.id);
+    if (!refreshToken) return { error: "Please connect Gmail first." };
+
+    const cv = await supabase.storage.from("cvs").download(profile.cv_path);
+    if (cv.error) throw cv.error;
+
+    const accessToken = await getAccessToken(config, refreshToken);
+    const mime = buildMimeMessage({
+      ...draft,
+      attachment: { fileName: profile.cv_file_name ?? "CV.pdf", content: new Uint8Array(await cv.data.arrayBuffer()) },
+    });
+    await sendGmail(accessToken, mime);
+    sentTo = draft.to;
+
+    // Save what was actually sent and move the tracker forward (never backwards).
+    const now = new Date();
+    const changes: Record<string, string> = {
+      apply_email: draft.to,
+      email_subject: draft.subject,
+      cover_letter: draft.body,
+      sent_at: now.toISOString(),
+    };
+    if (application.status === "saved") changes.status = "applied";
+    if (!application.applied_at) {
+      changes.applied_at = now.toISOString();
+      changes.follow_up_at = new Date(now.getTime() + FOLLOW_UP_DAYS * 86_400_000).toISOString();
+    }
+    const { error } = await supabase.from("applications").update(changes).eq("id", applicationId);
+    if (error) console.error("Email sent, but saving the application failed", error);
+  } catch (error) {
+    if (error instanceof GmailError && error.code === "reconnect") {
+      await supabase.from("gmail_connections").delete().eq("user_id", user.id);
+      refresh();
+    }
+    return { error: userMessage(error) };
+  }
+
+  refresh();
+  return { message: `Sent to ${sentTo} with your CV attached.` };
+}
+
+export async function disconnectGmail(): Promise<void> {
+  const { user, supabase } = await requireUser();
+  try {
+    const refreshToken = await getGmailRefreshToken(supabase, user.id);
+    if (refreshToken) await revokeToken(refreshToken);
+  } catch {
+    // Can't decrypt: nothing to revoke, just delete it below.
+  }
+  await supabase.from("gmail_connections").delete().eq("user_id", user.id);
+  refresh();
 }
 
 // ---------- Tracker ----------
