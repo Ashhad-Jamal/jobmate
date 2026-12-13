@@ -1,4 +1,5 @@
 import { createServerClient } from "@supabase/ssr";
+import { io } from "next/cache";
 import { cookies } from "next/headers";
 
 /**
@@ -8,6 +9,9 @@ import { cookies } from "next/headers";
  */
 export async function createClient() {
   const cookieStore = await cookies();
+  // Supabase checks the session's expiry against the current time (Date.now()).
+  // io() tells Next.js that this happens at request time, never in a prerendered page.
+  await io();
 
   return createServerClient(supabaseUrl(), supabaseKey(), {
     cookies: {

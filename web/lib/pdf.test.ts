@@ -41,6 +41,15 @@ describe("extractCvText", () => {
     expect(text).toContain("Skills: React, TypeScript");
   });
 
+  it("leaves the original bytes usable, so the file can still be uploaded", async () => {
+    const bytes = makePdf(CV_LINES);
+    const size = bytes.byteLength;
+    await extractCvText(bytes);
+    expect(bytes.byteLength).toBe(size);
+    expect(() => bytes.slice(0, 5)).not.toThrow();
+    expect(new TextDecoder().decode(bytes.slice(0, 5))).toBe("%PDF-");
+  });
+
   it("rejects files that aren't PDFs", async () => {
     await expect(extractCvText(new TextEncoder().encode("Hello, I am a Word file"))).rejects.toThrow("as a PDF");
   });

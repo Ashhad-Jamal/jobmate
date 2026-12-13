@@ -19,7 +19,9 @@ export async function extractCvText(bytes: Uint8Array): Promise<string> {
 
   let text: string;
   try {
-    const pdf = await getDocumentProxy(bytes);
+    // Give the PDF reader its own copy: it takes over (detaches) the memory it's given,
+    // and the caller still needs the original bytes to upload the file.
+    const pdf = await getDocumentProxy(bytes.slice());
     ({ text } = await extractText(pdf, { mergePages: true }));
   } catch {
     throw new CvError("We couldn't read this PDF. Try exporting it again from Word or Google Docs.");
