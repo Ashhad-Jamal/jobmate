@@ -57,7 +57,8 @@ create table if not exists public.applications (
 
   -- Tailored application (generated on request)
   email_subject   text,
-  cover_letter    text,
+  email_body      text,
+  cover_letter    text,          -- a separate, formal cover letter
 
   -- Tracker
   status          text not null default 'saved'
@@ -71,6 +72,20 @@ create table if not exists public.applications (
 
 create index if not exists applications_user_created_idx
   on public.applications (user_id, created_at desc);
+
+-- Older databases stored the email text in "cover_letter". Rename it to email_body
+-- once (only while email_body doesn't exist yet) and add a fresh cover_letter column.
+do $$
+begin
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'applications' and column_name = 'email_body'
+  ) then
+    alter table public.applications rename column cover_letter to email_body;
+    alter table public.applications add column cover_letter text;
+  end if;
+end;
+$$;
 
 -- Removed feature (sending through the Gmail API): clean up databases that had it.
 drop table if exists public.gmail_connections;

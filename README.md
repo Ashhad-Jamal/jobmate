@@ -1,6 +1,6 @@
 # JobMate
 
-Paste any job post and get a tailored application. JobMate compares the job with your CV, gives a match score, lists the skills you're missing, suggests CV improvements, and writes an application email you can open in Gmail with one click.
+Paste any job post and get a tailored application. JobMate compares the job with your CV, gives a match score, lists the skills you're missing, suggests CV improvements, and writes an application email and a cover letter you can copy with one click.
 
 Built for job seekers in Pakistan, where many jobs are shared on Facebook, WhatsApp and in newspapers and simply say "email your CV to ...".
 
@@ -11,7 +11,7 @@ Built for job seekers in Pakistan, where many jobs are shared on Facebook, Whats
 1. Create an account with email and password, and upload your CV (PDF). The text is extracted on the server.
 2. Paste a job post (text, or a link to a public job page).
 3. The AI (Google Gemini) returns a match score, matching and missing skills, and CV tips as JSON, which is validated before it's saved.
-4. One click writes a tailored application email; "Open in Gmail" fills in the address, subject and body.
+4. One click writes a tailored application email, another writes a formal cover letter. Both are editable and have copy buttons.
 5. Every job is saved in a tracker: saved, applied, interview, rejected, offer, with a follow-up date.
 
 ## Tech

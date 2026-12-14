@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { analyzeJob, buildAnalysisPrompt, writeApplicationEmail } from "./job-ai";
+import { analyzeJob, buildAnalysisPrompt, writeApplicationEmail, writeCoverLetter } from "./job-ai";
 import { AiError, type AiProvider, type JsonRequest } from "./provider";
 
 /** A fake AI that returns a fixed answer and remembers what it was asked. */
@@ -127,5 +127,23 @@ describe("writeApplicationEmail", () => {
         company: null,
       }),
     ).rejects.toThrow(AiError);
+  });
+});
+
+describe("writeCoverLetter", () => {
+  const input = { cvText: CV, jobText: JOB, jobTitle: "Frontend Developer", company: "ABC" };
+  const letter = `Ali Khan\n[Date]\n\nDear Hiring Manager,\n\n${"I built React dashboards at Systems Ltd for two years. ".repeat(8)}\n\nSincerely,\nAli Khan`;
+
+  it("returns the letter, written only from CV facts", async () => {
+    const ai = fakeAi({ letter });
+    await expect(writeCoverLetter(ai, input)).resolves.toBe(letter);
+    expect(ai.requests[0].prompt).toContain("Use ONLY facts from the CV");
+    expect(ai.requests[0].prompt).toContain("formal cover letter");
+    expect(ai.requests[0].prompt).toContain('"Frontend Developer" at ABC');
+  });
+
+  it("rejects a missing or too-short letter", async () => {
+    await expect(writeCoverLetter(fakeAi({ letter: "Too short." }), input)).rejects.toThrow(AiError);
+    await expect(writeCoverLetter(fakeAi({ text: letter }), input)).rejects.toThrow(AiError);
   });
 });

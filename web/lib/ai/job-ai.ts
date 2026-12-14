@@ -153,3 +153,54 @@ export async function writeApplicationEmail(
   }
   return parsed.data;
 }
+
+// ---------- Cover letter ----------
+
+const CoverLetterSchema = z.object({
+  letter: text(6000).pipe(z.string().min(300)),
+});
+
+export function buildCoverLetterPrompt(
+  cvText: string,
+  jobText: string,
+  job: { jobTitle: string; company: string | null },
+): string {
+  return `Write a formal cover letter from the candidate for this job: "${job.jobTitle}"${
+    job.company ? ` at ${job.company}` : ""
+  }.
+
+Rules:
+- 250 to 400 words, professional and simple English, no clichés.
+- Start with the candidate's name and contact details from the CV (only those the CV has), then the date line "[Date]", then "Dear Hiring Manager," unless the job post names the person to write to.
+- Paragraph 1: the role and why the candidate is interested in it.
+- Paragraph 2-3: the experience, projects and skills from the CV that best match this job's requirements, with concrete examples.
+- Last paragraph: a short, polite closing asking for an interview.
+- End with "Sincerely," and the candidate's name.
+- Use ONLY facts from the CV. If the CV doesn't show a requirement, don't claim it.
+
+Return JSON: { "letter": string }
+Use \\n for line breaks and \\n\\n between paragraphs.
+
+<cv>
+${cvText}
+</cv>
+
+<job_post>
+${jobText}
+</job_post>`;
+}
+
+export async function writeCoverLetter(
+  ai: AiProvider,
+  input: { cvText: string; jobText: string; jobTitle: string; company: string | null },
+): Promise<string> {
+  const raw = await ai.generateJson({
+    system: SYSTEM,
+    prompt: buildCoverLetterPrompt(input.cvText, input.jobText, input),
+  });
+  const parsed = CoverLetterSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new AiError("The AI returned an incomplete cover letter. Please try again.");
+  }
+  return parsed.data.letter;
+}

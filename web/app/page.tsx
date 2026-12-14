@@ -16,7 +16,7 @@ const STEPS = [
   },
   {
     title: "Apply in one click",
-    text: "A tailored application email, opened in Gmail with the address, subject and letter filled in.",
+    text: "A tailored application email and cover letter, ready to copy and send.",
   },
 ];
 

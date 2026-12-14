@@ -6,8 +6,8 @@ import { requireUser } from "@/lib/auth";
 
 import { deleteApplication, updateStatus } from "../../actions";
 import { DeleteButton } from "../../ui/delete-button";
-import { EmailComposer } from "../../ui/email-composer";
-import { GenerateEmailForm } from "../../ui/generate-email-form";
+import { CoverLetterEditor, EmailComposer } from "../../ui/email-composer";
+import { GenerateCoverLetterForm, GenerateEmailForm } from "../../ui/generate-form";
 import { ScoreBadge, STATUS_LABELS } from "../../ui/score-badge";
 import { SubmitButton } from "../../ui/submit-button";
 
@@ -28,11 +28,8 @@ async function Application({ params }: Pick<PageProps<"/applications/[id]">, "pa
   const id = Number((await params).id);
   if (!Number.isSafeInteger(id)) notFound();
 
-  const { user, supabase } = await requireUser();
-  const [{ data: app }, { data: profile }] = await Promise.all([
-    supabase.from("applications").select("*").eq("id", id).maybeSingle(),
-    supabase.from("profiles").select("cv_file_name").eq("id", user.id).maybeSingle(),
-  ]);
+  const { supabase } = await requireUser();
+  const { data: app } = await supabase.from("applications").select("*").eq("id", id).maybeSingle();
   if (!app) notFound(); // also covers other users' applications: Row Level Security hides them
 
   return (
@@ -75,16 +72,24 @@ async function Application({ params }: Pick<PageProps<"/applications/[id]">, "pa
 
       <section className="flex flex-col gap-4 rounded-2xl border border-zinc-200 bg-white p-5">
         <h2 className="font-semibold text-zinc-900">Your application email</h2>
-        {app.cover_letter && (
+        {app.email_body && (
           <EmailComposer
-            cvFileName={profile?.cv_file_name ?? null}
-            key={app.updated_at}
+            key={`${app.email_subject}\n${app.email_body}`}
             initialTo={app.apply_email ?? ""}
             initialSubject={app.email_subject ?? ""}
-            initialBody={app.cover_letter}
+            initialBody={app.email_body}
           />
         )}
-        <GenerateEmailForm applicationId={app.id} regenerate={Boolean(app.cover_letter)} />
+        <GenerateEmailForm applicationId={app.id} regenerate={Boolean(app.email_body)} />
+      </section>
+
+      <section className="flex flex-col gap-4 rounded-2xl border border-zinc-200 bg-white p-5">
+        <div>
+          <h2 className="font-semibold text-zinc-900">Your cover letter</h2>
+          <p className="mt-1 text-sm text-zinc-600">A formal letter, for jobs that ask for one or to attach with your CV.</p>
+        </div>
+        {app.cover_letter && <CoverLetterEditor key={app.cover_letter} initialLetter={app.cover_letter} />}
+        <GenerateCoverLetterForm applicationId={app.id} regenerate={Boolean(app.cover_letter)} />
       </section>
 
       <section className="flex flex-col gap-3 rounded-2xl border border-zinc-200 bg-white p-5">

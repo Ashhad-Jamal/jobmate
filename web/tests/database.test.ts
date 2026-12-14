@@ -137,6 +137,24 @@ describe("privacy (Row Level Security)", () => {
   });
 });
 
+describe("email_body column", () => {
+  it("moves the email text out of the old cover_letter column once", async () => {
+    await db.exec(`
+      alter table public.applications drop column cover_letter;
+      alter table public.applications rename column email_body to cover_letter;
+    `);
+    await addApplication(ALI, "React Developer");
+    await db.exec("update public.applications set cover_letter = 'Old email text'");
+
+    await db.exec(SCHEMA);
+    await db.exec("update public.applications set cover_letter = 'New cover letter'");
+    await db.exec(SCHEMA); // running it again must not move the new cover letter
+
+    const { rows } = await db.query("select email_body, cover_letter from public.applications");
+    expect(rows).toEqual([{ email_body: "Old email text", cover_letter: "New cover letter" }]);
+  });
+});
+
 describe("removed Gmail sending feature", () => {
   it("cleans up its table and column from a database that had them", async () => {
     await db.exec(`

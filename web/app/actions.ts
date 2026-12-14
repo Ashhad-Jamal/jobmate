@@ -5,7 +5,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { AiError, getAiProvider } from "@/lib/ai";
-import { analyzeJob, writeApplicationEmail } from "@/lib/ai/job-ai";
+import { analyzeJob, writeApplicationEmail, writeCoverLetter } from "@/lib/ai/job-ai";
 import { requireUser } from "@/lib/auth";
 import { authErrorMessage, checkEmail, checkNewPassword, normalizeEmail } from "@/lib/auth-forms";
 import { cleanText, MIN_JOB_TEXT } from "@/lib/job-text";
@@ -236,8 +236,40 @@ export async function generateApplicationEmail(applicationId: number): Promise<F
 
     const { error } = await supabase
       .from("applications")
-      .update({ email_subject: email.subject, cover_letter: email.body })
+      .update({ email_subject: email.subject, email_body: email.body })
       .eq("id", applicationId);
+    if (error) throw error;
+  } catch (error) {
+    return { error: userMessage(error) };
+  }
+
+  refresh();
+  return {};
+}
+
+// ---------- Cover letter ----------
+
+export async function generateCoverLetter(applicationId: number): Promise<FormState> {
+  const { user, supabase } = await requireUser();
+
+  try {
+    const { data: application } = await supabase
+      .from("applications")
+      .select("job_text, job_title, company")
+      .eq("id", applicationId)
+      .single();
+    if (!application) return { error: "Application not found." };
+
+    const cvText = await getCvText(supabase, user.id);
+    await consumeAiCredit(supabase);
+    const letter = await writeCoverLetter(getAiProvider(), {
+      cvText,
+      jobText: application.job_text,
+      jobTitle: application.job_title,
+      company: application.company,
+    });
+
+    const { error } = await supabase.from("applications").update({ cover_letter: letter }).eq("id", applicationId);
     if (error) throw error;
   } catch (error) {
     return { error: userMessage(error) };
