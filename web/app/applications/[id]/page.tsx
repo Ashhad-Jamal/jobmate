@@ -28,8 +28,11 @@ async function Application({ params }: Pick<PageProps<"/applications/[id]">, "pa
   const id = Number((await params).id);
   if (!Number.isSafeInteger(id)) notFound();
 
-  const { supabase } = await requireUser();
-  const { data: app } = await supabase.from("applications").select("*").eq("id", id).maybeSingle();
+  const { user, supabase } = await requireUser();
+  const [{ data: app }, { data: profile }] = await Promise.all([
+    supabase.from("applications").select("*").eq("id", id).maybeSingle(),
+    supabase.from("profiles").select("cv_file_name").eq("id", user.id).maybeSingle(),
+  ]);
   if (!app) notFound(); // also covers other users' applications: Row Level Security hides them
 
   return (
@@ -74,6 +77,7 @@ async function Application({ params }: Pick<PageProps<"/applications/[id]">, "pa
         <h2 className="font-semibold text-zinc-900">Your application email</h2>
         {app.cover_letter && (
           <EmailComposer
+            cvFileName={profile?.cv_file_name ?? null}
             key={app.updated_at}
             initialTo={app.apply_email ?? ""}
             initialSubject={app.email_subject ?? ""}
