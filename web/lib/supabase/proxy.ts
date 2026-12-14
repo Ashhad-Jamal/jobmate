@@ -35,7 +35,18 @@ export async function updateSession(request: NextRequest) {
     url.search = "?login=required";
     return NextResponse.redirect(url);
   }
+
+  // Already logged in: skip the log-in and sign-up pages.
+  if (AUTH_PAGES.includes(request.nextUrl.pathname) && data?.claims?.sub) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/dashboard";
+    url.search = "";
+    const redirect = NextResponse.redirect(url);
+    for (const cookie of response.cookies.getAll()) redirect.cookies.set(cookie); // keep a refreshed session
+    return redirect;
+  }
   return response;
 }
 
 const PRIVATE_PATHS = ["/dashboard", "/applications", "/reset-password"];
+const AUTH_PAGES = ["/login", "/signup"];
