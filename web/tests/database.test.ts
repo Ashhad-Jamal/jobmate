@@ -88,7 +88,7 @@ describe("schema setup", () => {
     const { rows } = await old.query<{ table_name: string }>(
       "select table_name from information_schema.tables where table_schema = 'public' order by 1",
     );
-    expect(rows.map((r) => r.table_name)).toEqual(["applications", "gmail_connections", "profiles"]);
+    expect(rows.map((r) => r.table_name)).toEqual(["applications", "profiles"]);
     const columns = await old.query("select 1 from information_schema.columns where table_name = 'applications' and column_name = 'job_text'");
     expect(columns.rows).toHaveLength(1);
   });
@@ -137,42 +137,17 @@ describe("privacy (Row Level Security)", () => {
   });
 });
 
-describe("Gmail connections", () => {
-  const connect = (userId: string, address: string) =>
-    db.query("insert into public.gmail_connections (user_id, gmail_address, refresh_token_enc) values ($1, $2, 'v1.enc')", [
-      userId,
-      address,
-    ]);
-
-  it("a user can connect, see and disconnect only their own Gmail", async () => {
-    await asAdmin();
-    await connect(SARA, "sara@gmail.com");
-    await actAs(ALI);
-    await connect(ALI, "ali@gmail.com");
-    const { rows } = await db.query("select gmail_address from public.gmail_connections");
-    expect(rows).toEqual([{ gmail_address: "ali@gmail.com" }]);
-
-    await db.exec("delete from public.gmail_connections");
-    await asAdmin();
-    const left = await db.query("select gmail_address from public.gmail_connections");
-    expect(left.rows).toEqual([{ gmail_address: "sara@gmail.com" }]);
-  });
-
-  it("a user can't connect a Gmail in someone else's name", async () => {
-    await actAs(ALI);
-    await expect(connect(SARA, "evil@gmail.com")).rejects.toThrow(/row-level security/);
-  });
-
-  it("visitors who aren't logged in can't see connections", async () => {
-    await actAs(null);
-    await expect(db.query("select * from public.gmail_connections")).rejects.toThrow(/permission denied/);
-  });
-
-  it("adds sent_at to applications from an older database", async () => {
-    await db.exec("alter table public.applications drop column sent_at");
+describe("removed Gmail sending feature", () => {
+  it("cleans up its table and column from a database that had them", async () => {
+    await db.exec(`
+      create table public.gmail_connections (user_id uuid primary key, refresh_token_enc text);
+      alter table public.applications add column sent_at timestamptz;
+    `);
     await db.exec(SCHEMA);
-    const { rows } = await db.query("select 1 from information_schema.columns where table_name = 'applications' and column_name = 'sent_at'");
-    expect(rows).toHaveLength(1);
+    const table = await db.query("select to_regclass('public.gmail_connections') as t");
+    expect(table.rows).toEqual([{ t: null }]);
+    const column = await db.query("select 1 from information_schema.columns where table_name = 'applications' and column_name = 'sent_at'");
+    expect(column.rows).toHaveLength(0);
   });
 });
 

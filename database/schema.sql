@@ -69,21 +69,12 @@ create table if not exists public.applications (
   updated_at      timestamptz not null default now()
 );
 
--- Added after the first release, so older databases get it too.
-alter table public.applications add column if not exists sent_at timestamptz;  -- sent from JobMate via Gmail
-
 create index if not exists applications_user_created_idx
   on public.applications (user_id, created_at desc);
 
--- A user's connected Gmail account, used to send applications with the CV attached.
--- The Google refresh token is encrypted by the website (AES-256-GCM, key in
--- GMAIL_TOKEN_KEY) before it is stored, so the database never holds it in plain text.
-create table if not exists public.gmail_connections (
-  user_id           uuid primary key references auth.users (id) on delete cascade,
-  gmail_address     text not null,
-  refresh_token_enc text not null,
-  connected_at      timestamptz not null default now()
-);
+-- Removed feature (sending through the Gmail API): clean up databases that had it.
+drop table if exists public.gmail_connections;
+alter table public.applications drop column if exists sent_at;
 
 -- =============================================================
 -- 2. ACCESS (who may touch which table through the API)
@@ -91,7 +82,7 @@ create table if not exists public.gmail_connections (
 -- anon = visitor who is not logged in (gets nothing),
 -- authenticated = logged-in user (limited further by Row Level Security below).
 
-revoke all on public.profiles, public.applications, public.gmail_connections from anon, authenticated;
+revoke all on public.profiles, public.applications from anon, authenticated;
 
 -- Users may read their profile and change only these columns.
 -- They can NOT change ai_calls_today / ai_calls_date, so the daily AI limit can't be reset by hand.
@@ -99,7 +90,6 @@ grant select on public.profiles to authenticated;
 grant update (name, cv_path, cv_file_name, cv_text, cv_updated_at) on public.profiles to authenticated;
 
 grant select, insert, update, delete on public.applications to authenticated;
-grant select, insert, update, delete on public.gmail_connections to authenticated;
 grant usage on all sequences in schema public to authenticated;
 
 -- =============================================================
@@ -110,7 +100,6 @@ grant usage on all sequences in schema public to authenticated;
 
 alter table public.profiles     enable row level security;
 alter table public.applications enable row level security;
-alter table public.gmail_connections enable row level security;
 
 drop policy if exists "Users manage own profile" on public.profiles;
 create policy "Users manage own profile" on public.profiles
@@ -120,12 +109,6 @@ create policy "Users manage own profile" on public.profiles
 
 drop policy if exists "Users manage own applications" on public.applications;
 create policy "Users manage own applications" on public.applications
-  for all to authenticated
-  using ((select auth.uid()) = user_id)
-  with check ((select auth.uid()) = user_id);
-
-drop policy if exists "Users manage own Gmail connection" on public.gmail_connections;
-create policy "Users manage own Gmail connection" on public.gmail_connections
   for all to authenticated
   using ((select auth.uid()) = user_id)
   with check ((select auth.uid()) = user_id);

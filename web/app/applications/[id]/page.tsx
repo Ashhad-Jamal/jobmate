@@ -11,54 +11,29 @@ import { GenerateEmailForm } from "../../ui/generate-email-form";
 import { ScoreBadge, STATUS_LABELS } from "../../ui/score-badge";
 import { SubmitButton } from "../../ui/submit-button";
 
-const GMAIL_RESULTS: Record<string, { ok: boolean; text: string }> = {
-  connected: { ok: true, text: "Gmail connected. You can now send applications with your CV attached." },
-  cancelled: { ok: false, text: "Gmail wasn't connected because you cancelled on Google's screen." },
-  noscope: {
-    ok: false,
-    text: "Gmail wasn't connected. On Google's screen, please tick \"Send email on your behalf\".",
-  },
-  unavailable: { ok: false, text: "Sending with Gmail isn't set up on this site yet." },
-  failed: { ok: false, text: "Connecting Gmail didn't work. Please try again." },
-};
-
-export default function ApplicationPage({ params, searchParams }: PageProps<"/applications/[id]">) {
+export default function ApplicationPage({ params }: PageProps<"/applications/[id]">) {
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-5 px-4 py-8">
       <Link href="/dashboard" className="text-sm text-zinc-500 hover:text-emerald-700">
         ← Back to dashboard
       </Link>
       <Suspense fallback={<p className="text-sm text-zinc-500">Loading...</p>}>
-        <Application params={params} searchParams={searchParams} />
+        <Application params={params} />
       </Suspense>
     </main>
   );
 }
 
-async function Application({ params, searchParams }: PageProps<"/applications/[id]">) {
+async function Application({ params }: Pick<PageProps<"/applications/[id]">, "params">) {
   const id = Number((await params).id);
   if (!Number.isSafeInteger(id)) notFound();
-  const gmailKey = String((await searchParams).gmail);
-  const gmailResult = Object.hasOwn(GMAIL_RESULTS, gmailKey) ? GMAIL_RESULTS[gmailKey] : null;
 
-  const { user, supabase } = await requireUser();
-  const [{ data: app }, { data: profile }, { data: gmail }] = await Promise.all([
-    supabase.from("applications").select("*").eq("id", id).maybeSingle(),
-    supabase.from("profiles").select("cv_file_name").eq("id", user.id).maybeSingle(),
-    supabase.from("gmail_connections").select("gmail_address").eq("user_id", user.id).maybeSingle(),
-  ]);
+  const { supabase } = await requireUser();
+  const { data: app } = await supabase.from("applications").select("*").eq("id", id).maybeSingle();
   if (!app) notFound(); // also covers other users' applications: Row Level Security hides them
 
   return (
     <>
-      {gmailResult && (
-        <p
-          role={gmailResult.ok ? "status" : "alert"}
-          className={`rounded-xl px-4 py-3 text-sm ${gmailResult.ok ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-700"}`}
-        >
-          {gmailResult.text}
-        </p>
-      )}
       <section className="flex items-start justify-between gap-4 rounded-2xl border border-zinc-200 bg-white p-5">
         <div className="min-w-0">
           <h1 className="text-xl font-bold text-zinc-900">{app.job_title}</h1>
@@ -100,10 +75,6 @@ async function Application({ params, searchParams }: PageProps<"/applications/[i
         {app.cover_letter && (
           <EmailComposer
             key={app.updated_at}
-            applicationId={app.id}
-            gmailAddress={gmail?.gmail_address ?? null}
-            cvFileName={profile?.cv_file_name ?? null}
-            sentAt={app.sent_at}
             initialTo={app.apply_email ?? ""}
             initialSubject={app.email_subject ?? ""}
             initialBody={app.cover_letter}
